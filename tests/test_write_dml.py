@@ -66,11 +66,30 @@ def test_delete_rows_without_where_rejected(pool, table):
 def test_transaction_commit(pool, table):
     out = ops.begin_transaction(pool)
     assert out["transaction_id"]
-    # NOTE: in the real flow, inserts inside a transaction would use a connection
-    # bound to the transaction. For this minimal test, we just verify the tx
-    # lifecycle: begin, commit, no leftover state.
+    ops.insert_row(pool, table, "t", {"name": "tx-a", "value": 1})
+    ops.insert_row(pool, table, "t", {"name": "tx-b", "value": 2})
     out = ops.commit(pool)
     assert "committed_transaction_id" in out
+    names = {r["name"] for r in fetch_all(pool, f"SELECT name FROM `{table}`.t")}
+    assert names == {"tx-a", "tx-b"}
+
+
+def test_transaction_rollback_undoes_inserts(pool, table):
+    ops.begin_transaction(pool)
+    ops.insert_row(pool, table, "t", {"name": "doomed", "value": 99})
+    ops.rollback(pool)
+    rows = fetch_all(pool, f"SELECT * FROM `{table}`.t")
+    assert rows == []
+
+
+def test_transaction_rollback_undoes_update_and_delete(pool, table):
+    ops.insert_row(pool, table, "t", {"name": "keep", "value": 1})
+    ops.begin_transaction(pool)
+    ops.update_rows(pool, table, "t", values={"value": 999}, where={"name": "keep"})
+    ops.delete_rows(pool, table, "t", where={"name": "keep"})
+    ops.rollback(pool)
+    rows = fetch_all(pool, f"SELECT name, value FROM `{table}`.t")
+    assert rows == [{"name": "keep", "value": 1}]
 
 
 def test_transaction_already_open(pool, table):

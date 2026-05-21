@@ -4,18 +4,7 @@ from __future__ import annotations
 from mariadb_mcp.db import Pool, fetch_all, fetch_one
 from mariadb_mcp.errors import ErrorCode, MCPError
 from mariadb_mcp.formatting import truncate_rows
-
-
-def _safe_ident(name: str) -> str:
-    """Backtick-quote a SQL identifier; reject backticks or null bytes within."""
-    if not isinstance(name, str) or not name:
-        raise MCPError(ErrorCode.INVALID_ARG, "identifier must be a non-empty string")
-    if "`" in name or "\x00" in name:
-        raise MCPError(
-            ErrorCode.INVALID_ARG,
-            f"identifier contains forbidden character: {name!r}",
-        )
-    return f"`{name}`"
+from mariadb_mcp.idents import safe_ident as _safe_ident
 
 
 def sample_rows(

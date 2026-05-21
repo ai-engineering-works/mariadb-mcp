@@ -73,4 +73,4 @@ def test_get_slow_queries_handles_missing_log(pool):
 def test_kill_query_requires_confirm(pool):
     with pytest.raises(MCPError) as exc:
         ops.kill_query(pool, process_id=1, confirm=2)
-    assert exc.value.code is ErrorCode.INVALID_ARG
+    assert exc.value.code is ErrorCode.CONFIRM_MISMATCH

@@ -3,14 +3,7 @@ from __future__ import annotations
 
 from mariadb_mcp.db import Pool, execute, fetch_all, fetch_one
 from mariadb_mcp.errors import ErrorCode, MCPError
-
-
-def _safe_ident(name: str) -> str:
-    if not isinstance(name, str) or not name:
-        raise MCPError(ErrorCode.INVALID_ARG, "identifier must be a non-empty string")
-    if "`" in name or "\x00" in name:
-        raise MCPError(ErrorCode.INVALID_ARG, f"identifier contains forbidden character: {name!r}")
-    return f"`{name}`"
+from mariadb_mcp.idents import safe_ident as _safe_ident
 
 
 def show_processlist(pool: Pool) -> list[dict]:
@@ -22,7 +15,7 @@ def kill_query(pool: Pool, process_id: int, *, confirm: int) -> dict:
     """Kill a query. `confirm` must equal `process_id` (prevents accidental kills)."""
     if confirm != process_id:
         raise MCPError(
-            ErrorCode.INVALID_ARG,
+            ErrorCode.CONFIRM_MISMATCH,
             f"confirm ({confirm}) must equal process_id ({process_id})",
         )
     execute(pool, f"KILL QUERY {int(process_id)}")

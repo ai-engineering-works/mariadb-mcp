@@ -3,33 +3,49 @@
 Transactions are scoped to the MCP server process (one tx per process at a time).
 begin_transaction pins a sticky connection; commit/rollback returns it to the pool.
 
-Limitation: the insert_row/update_rows/delete_rows helpers always run on a fresh
-auto-committed connection. They are NOT enrolled in an open transaction. Use
-execute_sql() for statements that need to participate in a transaction.
+When a transaction is active, insert_row/update_rows/delete_rows execute on the
+pinned connection and become part of that transaction. Without an active
+transaction they execute on a fresh auto-committed connection.
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import uuid
 from typing import Any
 
 from mariadb_mcp.db import Pool
 from mariadb_mcp.errors import ErrorCode, MCPError
+from mariadb_mcp.idents import safe_ident as _safe_ident
 
 
-def _safe_ident(name: str) -> str:
-    if not isinstance(name, str) or not name:
-        raise MCPError(ErrorCode.INVALID_ARG, "identifier must be a non-empty string")
-    if "`" in name or "\x00" in name:
-        raise MCPError(ErrorCode.INVALID_ARG, f"identifier contains forbidden character: {name!r}")
-    return f"`{name}`"
+@contextlib.contextmanager
+def _dml_cursor(pool: Pool):
+    """Yield a cursor for DML execution.
+
+    If a transaction is active, the cursor is on the pinned connection and the
+    transaction state lock is held for the duration of the call — this serialises
+    DML through the pinned connection and prevents commit/rollback from racing
+    with an in-flight statement. Otherwise, a fresh auto-committed pool
+    connection is used.
+    """
+    with _tx_state_lock:
+        tx_conn = _tx_conn
+        if tx_conn is not None:
+            cur = tx_conn.cursor()
+            try:
+                yield cur
+            finally:
+                cur.close()
+            return
+    with pool.connection() as conn, conn.cursor() as cur:
+        yield cur
 
 
 def insert_row(pool: Pool, database: str, table: str, values: dict[str, Any]) -> dict:
-    """INSERT a single row and auto-commit; returns {rowcount, lastrowid}.
+    """INSERT a single row; returns {rowcount, lastrowid}.
 
-    Note: this helper does NOT participate in an open transaction (see
-    begin_transaction). For inserts inside a transaction, use execute_sql().
+    Enrols in the active transaction if begin_transaction has been called.
     """
     if not values:
         raise MCPError(ErrorCode.INVALID_ARG, "values must be non-empty")
@@ -39,7 +55,7 @@ def insert_row(pool: Pool, database: str, table: str, values: dict[str, Any]) ->
         f"INSERT INTO {_safe_ident(database)}.{_safe_ident(table)} "
         f"({cols}) VALUES ({placeholders})"
     )
-    with pool.connection() as conn, conn.cursor() as cur:
+    with _dml_cursor(pool) as cur:
         cur.execute(sql, list(values.values()))
         return {"rowcount": cur.rowcount, "lastrowid": cur.lastrowid}
 
@@ -65,10 +81,9 @@ def update_rows(
     where: dict[str, Any],
     allow_unbounded: bool = False,
 ) -> dict:
-    """UPDATE rows and auto-commit. Requires non-empty `where` unless allow_unbounded=True.
+    """UPDATE rows. Requires non-empty `where` unless allow_unbounded=True.
 
-    Note: this helper does NOT participate in an open transaction (see
-    begin_transaction). For updates inside a transaction, use execute_sql().
+    Enrols in the active transaction if begin_transaction has been called.
     """
     if not values:
         raise MCPError(ErrorCode.INVALID_ARG, "values must be non-empty")
@@ -86,7 +101,7 @@ def update_rows(
         sql += f" WHERE {where_sql}"
         params.extend(where_params)
 
-    with pool.connection() as conn, conn.cursor() as cur:
+    with _dml_cursor(pool) as cur:
         cur.execute(sql, params)
         return {"rowcount": cur.rowcount}
 
@@ -99,10 +114,9 @@ def delete_rows(
     where: dict[str, Any],
     allow_unbounded: bool = False,
 ) -> dict:
-    """DELETE rows and auto-commit. Requires non-empty `where` unless allow_unbounded=True.
+    """DELETE rows. Requires non-empty `where` unless allow_unbounded=True.
 
-    Note: this helper does NOT participate in an open transaction (see
-    begin_transaction). For deletes inside a transaction, use execute_sql().
+    Enrols in the active transaction if begin_transaction has been called.
     """
     if not where and not allow_unbounded:
         raise MCPError(
@@ -117,7 +131,7 @@ def delete_rows(
         sql += f" WHERE {where_sql}"
         params.extend(where_params)
 
-    with pool.connection() as conn, conn.cursor() as cur:
+    with _dml_cursor(pool) as cur:
         cur.execute(sql, params)
         return {"rowcount": cur.rowcount}
 
@@ -132,8 +146,12 @@ _tx_conn = None
 def begin_transaction(pool: Pool) -> dict:
     """Pin a connection process-wide and start a transaction. Returns {transaction_id}.
 
-    Transactions only affect SQL run via execute_sql() — not the insert_row/
-    update_rows/delete_rows helpers, which always auto-commit on a fresh connection.
+    Statements run through insert_row/update_rows/delete_rows while a transaction
+    is active execute on the pinned connection and become part of that
+    transaction. commit() or rollback() releases the connection.
+
+    Statements run through query.execute_sql() do NOT yet enrol in the
+    transaction; they always run on a fresh auto-committed connection.
     """
     global _tx_id, _tx_conn
     with _tx_state_lock:

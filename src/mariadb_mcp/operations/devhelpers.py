@@ -9,29 +9,10 @@ from typing import Any
 
 from mariadb_mcp.db import Pool, execute, fetch_all
 from mariadb_mcp.errors import ErrorCode, MCPError
+from mariadb_mcp.idents import require_confirm as _require_confirm
+from mariadb_mcp.idents import safe_ident as _safe_ident
 from mariadb_mcp.operations.schema import describe_table, get_table_schema
 from mariadb_mcp.operations.write_dml import insert_row
-
-
-def _safe_ident(name: str) -> str:
-    if not isinstance(name, str) or not name:
-        raise MCPError(ErrorCode.INVALID_ARG, "identifier must be a non-empty string")
-    if "`" in name or "\x00" in name:
-        raise MCPError(ErrorCode.INVALID_ARG, f"identifier contains forbidden character: {name!r}")
-    return f"`{name}`"
-
-
-def _require_confirm(name: str, confirm: str | None, kind: str) -> None:
-    if confirm is None:
-        raise MCPError(
-            ErrorCode.CONFIRM_REQUIRED,
-            f"{kind} requires confirm argument equal to {name!r}.",
-        )
-    if confirm != name:
-        raise MCPError(
-            ErrorCode.CONFIRM_MISMATCH,
-            f"confirm={confirm!r} does not match {kind.lower()} name {name!r}.",
-        )
 
 
 def validate_sql(pool: Pool, sql: str) -> dict:

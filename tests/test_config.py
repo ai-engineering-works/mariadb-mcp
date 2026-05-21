@@ -97,3 +97,33 @@ def test_mode_includes_helpers():
     assert Mode.READ_WRITE.allows_write is True
     assert Mode.READ_WRITE.allows_ddl is False
     assert Mode.ADMIN.allows_ddl is True
+
+
+def test_query_timeout_parsed_as_int(monkeypatch):
+    monkeypatch.setenv("DB_USER", "u")
+    monkeypatch.setenv("DB_PASSWORD", "p")
+    monkeypatch.setenv("MCP_QUERY_TIMEOUT_SEC", "45")
+    cfg = load_config()
+    assert cfg.query_timeout_sec == 45
+
+
+def test_query_timeout_defaults_when_unset(monkeypatch):
+    monkeypatch.setenv("DB_USER", "u")
+    monkeypatch.setenv("DB_PASSWORD", "p")
+    cfg = load_config()
+    assert cfg.query_timeout_sec == 30
+
+
+def test_log_level_uppercased(monkeypatch):
+    monkeypatch.setenv("DB_USER", "u")
+    monkeypatch.setenv("DB_PASSWORD", "p")
+    monkeypatch.setenv("MCP_LOG_LEVEL", "debug")
+    cfg = load_config()
+    assert cfg.log_level == "DEBUG"
+
+
+def test_log_level_defaults_to_info(monkeypatch):
+    monkeypatch.setenv("DB_USER", "u")
+    monkeypatch.setenv("DB_PASSWORD", "p")
+    cfg = load_config()
+    assert cfg.log_level == "INFO"

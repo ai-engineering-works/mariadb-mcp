@@ -15,3 +15,11 @@ build/
 .idea/
 .vscode/
 *.egg
+
+# specship: rebuildable SQLite index (JSONL log is committed)
+.specship/ledger/index.db
+.specship/ledger/index.db-journal
+.specship/ledger/index.db-wal
+.specship/ledger/index.db-shm
+# specship: transient plan files (audit trail lives in the ledger)
+.specship/plans/*.md
