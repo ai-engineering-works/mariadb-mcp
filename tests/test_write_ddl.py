@@ -148,3 +148,41 @@ def test_safe_ident_rejects_backtick_in_table_name(pool, mcp_config):
     with pytest.raises(MCPError) as exc:
         ops.create_table(pool, mcp_config.db_name, "bad`name", columns=[{"name": "id", "type": "INT"}])
     assert exc.value.code is ErrorCode.INVALID_ARG
+
+
+def test_create_table_rejects_type_with_semicolon(pool, mcp_config):
+    with pytest.raises(MCPError) as exc:
+        ops.create_table(
+            pool, mcp_config.db_name, "evil",
+            columns=[{"name": "id", "type": "INT; DROP TABLE x; --"}],
+        )
+    assert exc.value.code is ErrorCode.INVALID_ARG
+
+
+def test_create_table_rejects_type_with_comment(pool, mcp_config):
+    with pytest.raises(MCPError) as exc:
+        ops.create_table(
+            pool, mcp_config.db_name, "evil2",
+            columns=[{"name": "id", "type": "INT /* sneaky */"}],
+        )
+    assert exc.value.code is ErrorCode.INVALID_ARG
+
+
+def test_create_table_index_missing_keys_rejected(pool, mcp_config):
+    with pytest.raises(MCPError) as exc:
+        ops.create_table(
+            pool, mcp_config.db_name, "ix_bad",
+            columns=[{"name": "id", "type": "INT"}],
+            indexes=[{"unique": True}],  # missing name & columns
+        )
+    assert exc.value.code is ErrorCode.INVALID_ARG
+
+
+def test_create_table_index_empty_columns_rejected(pool, mcp_config):
+    with pytest.raises(MCPError) as exc:
+        ops.create_table(
+            pool, mcp_config.db_name, "ix_empty",
+            columns=[{"name": "id", "type": "INT"}],
+            indexes=[{"name": "i", "columns": []}],
+        )
+    assert exc.value.code is ErrorCode.INVALID_ARG

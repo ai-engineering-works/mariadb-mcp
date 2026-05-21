@@ -31,7 +31,19 @@ def _require_confirm(name: str, confirm: str | None, kind: str) -> None:
 def _column_def(c: dict[str, Any]) -> str:
     if "name" not in c or "type" not in c:
         raise MCPError(ErrorCode.INVALID_ARG, f"column requires 'name' and 'type': {c!r}")
-    parts = [_safe_ident(c["name"]), c["type"]]
+    type_str = c["type"]
+    if not isinstance(type_str, str) or not type_str.strip():
+        raise MCPError(ErrorCode.INVALID_ARG, f"column 'type' must be a non-empty string: {c!r}")
+    # Forbid characters that cannot appear in a legitimate column type string.
+    # This is defensive — the real safety boundary is the DB user's GRANTs.
+    forbidden = (";", "--", "/*", "\x00", "\n", "\r")
+    for token in forbidden:
+        if token in type_str:
+            raise MCPError(
+                ErrorCode.INVALID_ARG,
+                f"column 'type' contains forbidden character/sequence {token!r}: {type_str!r}",
+            )
+    parts = [_safe_ident(c["name"]), type_str]
     if c.get("nullable") is False:
         parts.append("NOT NULL")
     if c.get("default") is not None:
@@ -76,6 +88,13 @@ def create_table(
         col_defs.append(f"PRIMARY KEY ({pk_cols})")
     if indexes:
         for ix in indexes:
+            if not isinstance(ix, dict) or "name" not in ix or "columns" not in ix:
+                raise MCPError(
+                    ErrorCode.INVALID_ARG,
+                    f"index spec requires 'name' and 'columns': {ix!r}",
+                )
+            if not ix["columns"]:
+                raise MCPError(ErrorCode.INVALID_ARG, f"index 'columns' must be non-empty: {ix!r}")
             unique = "UNIQUE " if ix.get("unique") else ""
             cols = ", ".join(_safe_ident(c) for c in ix["columns"])
             col_defs.append(f"{unique}KEY {_safe_ident(ix['name'])} ({cols})")
