@@ -23,7 +23,7 @@ class StmtClass(str, Enum):
     DDL = "ddl"
 
 
-@dataclass
+@dataclass(frozen=True)
 class StmtInfo:
     first_keyword: str
     cls: StmtClass
@@ -50,7 +50,7 @@ def _extract_target_name(stmt: str) -> str | None:
     # Uses re.IGNORECASE so keyword matching is case-insensitive while preserving
     # the original case of the object name captured in group 1.
     m = re.match(
-        r"^(?:DROP\s+(?:TABLE|DATABASE)|TRUNCATE(?:\s+TABLE)?)\s+(?:IF\s+EXISTS\s+)?([`\"\w.]+)",
+        r"^(?:DROP\s+(?:TABLE|DATABASE)|TRUNCATE(?:\s+TABLE)?)\s+(?:IF\s+EXISTS\s+)?([`\"\w.\-]+)",
         stmt,
         re.IGNORECASE,
     )
@@ -98,6 +98,11 @@ def classify(sql: str) -> StmtInfo:
         )
 
     unbounded = False
+    # Limitation: this check uses a regex over the uppercased SQL and will
+    # produce a false negative if a string literal contains the word WHERE
+    # (e.g. UPDATE t SET note='WHERE thing'). Full string-literal-aware
+    # detection would require a proper parser. The DB user's GRANTs remain
+    # the absolute backstop.
     if first_keyword in {"UPDATE", "DELETE"}:
         # naive but effective: WHERE keyword must appear as a token
         if not re.search(r"\bWHERE\b", upper):
@@ -106,8 +111,18 @@ def classify(sql: str) -> StmtInfo:
     is_drop_table = first_keyword == "DROP" and re.match(r"^DROP\s+TABLE\b", upper) is not None
     is_drop_db = first_keyword == "DROP" and re.match(r"^DROP\s+DATABASE\b", upper) is not None
     is_truncate = first_keyword == "TRUNCATE"
+
+    if is_drop_table:
+        # MariaDB allows DROP TABLE t1, t2 — reject multi-table drops because
+        # confirm=<name> would only match the first, silently dropping the rest.
+        if re.search(r"^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?[`\"\w.\-]+\s*,", upper):
+            raise MCPError(
+                ErrorCode.SAFETY_BLOCKED,
+                "Multi-table DROP TABLE not supported; issue one DROP TABLE per table.",
+            )
+
     target_raw = _extract_target_name(stripped) if (is_drop_table or is_drop_db or is_truncate) else None
-    target = target_raw if target_raw is not None else None
+    target = target_raw
 
     return StmtInfo(
         first_keyword=first_keyword,
@@ -153,6 +168,11 @@ def enforce(
             f"DDL operations require MCP_MODE=admin (current: {mode.value}).",
             hint="Set MCP_MODE=admin and restart the server.",
         )
+    # Policy: only DROP DATABASE, DROP TABLE, and TRUNCATE require an explicit
+    # confirm. DROP VIEW, DROP INDEX, DROP TRIGGER, RENAME, ALTER, GRANT, etc.
+    # do not — they are admin-only but recoverable, and forcing confirm on
+    # every DDL would make routine schema work onerous. Adjust if your data
+    # classification differs.
     if info.is_drop_database or info.is_drop_table or info.is_truncate:
         if confirm is None:
             raise MCPError(

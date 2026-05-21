@@ -209,3 +209,40 @@ def test_enforce_drop_database_confirm_is_case_sensitive():
     with pytest.raises(MCPError) as exc:
         enforce(info, mode=Mode.ADMIN, confirm="foodb")
     assert exc.value.code is ErrorCode.CONFIRM_MISMATCH
+
+
+def test_classify_multi_table_drop_rejected():
+    with pytest.raises(MCPError) as exc:
+        classify("DROP TABLE t1, t2, t3")
+    assert exc.value.code is ErrorCode.SAFETY_BLOCKED
+
+
+def test_classify_drop_table_hyphenated_identifier():
+    info = classify("DROP TABLE `my-table`")
+    assert info.target_name == "my-table"
+
+
+def test_enforce_drop_table_hyphenated_confirm():
+    info = classify("DROP TABLE `my-table`")
+    enforce(info, mode=Mode.ADMIN, confirm="my-table")
+    with pytest.raises(MCPError) as exc:
+        enforce(info, mode=Mode.ADMIN, confirm="my")
+    assert exc.value.code is ErrorCode.CONFIRM_MISMATCH
+
+
+def test_classify_revoke():
+    assert classify("REVOKE SELECT ON *.* FROM u").cls is StmtClass.DDL
+
+
+def test_enforce_drop_view_does_not_require_confirm():
+    # Policy: only DROP DATABASE, DROP TABLE, TRUNCATE require confirm.
+    # DROP VIEW is admin-gated but does not need confirm.
+    info = classify("DROP VIEW myview")
+    enforce(info, mode=Mode.ADMIN)  # must not raise
+
+
+def test_stmt_info_is_frozen():
+    from dataclasses import FrozenInstanceError
+    info = classify("SELECT 1")
+    with pytest.raises(FrozenInstanceError):
+        info.cls = StmtClass.WRITE  # type: ignore[misc]
