@@ -28,6 +28,7 @@ def sample_rows(
     max_rows: int = 500,
     max_bytes: int = 1_048_576,
 ) -> dict:
+    """SELECT rows with optional WHERE. Note: `where` is raw SQL, not parameterized."""
     if limit < 1:
         raise MCPError(ErrorCode.INVALID_ARG, "limit must be >= 1")
     if limit > max_rows:
@@ -54,6 +55,8 @@ def count_rows(
     where: str | None = None,
     estimate: bool = False,
 ) -> dict:
+    """Exact COUNT(*), or estimated (information_schema.TABLES) when estimate=True and no where.
+    Note: `where` is raw SQL, not parameterized."""
     if estimate and not where:
         row = fetch_one(
             pool,
@@ -71,6 +74,7 @@ def count_rows(
 
 
 def column_stats(pool: Pool, database: str, table: str, column: str) -> dict:
+    """Min/max/avg/null/distinct stats for a column. `AVG(col+0)` coerces non-numeric to 0."""
     col = _safe_ident(column)
     sql = (
         f"SELECT MIN({col}) AS mn, MAX({col}) AS mx, AVG({col}+0) AS avg_val, "
@@ -94,6 +98,7 @@ def column_stats(pool: Pool, database: str, table: str, column: str) -> dict:
 def top_values(
     pool: Pool, database: str, table: str, column: str, *, k: int = 10
 ) -> list[dict]:
+    """Top-K most frequent non-NULL values, ordered by count desc."""
     col = _safe_ident(column)
     sql = (
         f"SELECT {col} AS value, COUNT(*) AS count "
@@ -107,6 +112,7 @@ def top_values(
 def find_duplicates(
     pool: Pool, database: str, table: str, columns: list[str], *, limit: int = 100
 ) -> list[dict]:
+    """Duplicate groups by `columns`: rows where the combination appears more than once."""
     if not columns:
         raise MCPError(ErrorCode.INVALID_ARG, "columns must be non-empty")
     cols = ", ".join(_safe_ident(c) for c in columns)
