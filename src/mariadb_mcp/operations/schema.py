@@ -2,6 +2,19 @@
 from __future__ import annotations
 
 from mariadb_mcp.db import Pool, fetch_all, fetch_one
+from mariadb_mcp.errors import ErrorCode, MCPError
+
+
+def _safe_ident(name: str) -> str:
+    """Backtick-quote a SQL identifier; reject backticks or null bytes within."""
+    if not isinstance(name, str) or not name:
+        raise MCPError(ErrorCode.INVALID_ARG, "identifier must be a non-empty string")
+    if "`" in name or "\x00" in name:
+        raise MCPError(
+            ErrorCode.INVALID_ARG,
+            f"identifier contains forbidden character (backtick or null byte): {name!r}",
+        )
+    return f"`{name}`"
 
 
 def list_databases(pool: Pool) -> list[dict]:
@@ -42,14 +55,14 @@ def describe_table(pool: Pool, database: str, table: str) -> list[dict]:
 
 
 def get_table_schema(pool: Pool, database: str, table: str) -> dict:
-    row = fetch_one(pool, f"SHOW CREATE TABLE `{database}`.`{table}`")
+    row = fetch_one(pool, f"SHOW CREATE TABLE {_safe_ident(database)}.{_safe_ident(table)}")
     # Column name varies: "Create Table" for tables, "Create View" for views
     ddl = next((v for k, v in row.items() if k.lower().startswith("create")), None)
     return {"database": database, "table": table, "ddl": ddl}
 
 
 def list_indexes(pool: Pool, database: str, table: str) -> list[dict]:
-    rows = fetch_all(pool, f"SHOW INDEX FROM `{database}`.`{table}`")
+    rows = fetch_all(pool, f"SHOW INDEX FROM {_safe_ident(database)}.{_safe_ident(table)}")
     return [
         {
             "name": r["Key_name"],
@@ -89,7 +102,7 @@ def list_views(pool: Pool, database: str) -> list[dict]:
 
 
 def get_view_definition(pool: Pool, database: str, view: str) -> dict:
-    row = fetch_one(pool, f"SHOW CREATE VIEW `{database}`.`{view}`")
+    row = fetch_one(pool, f"SHOW CREATE VIEW {_safe_ident(database)}.{_safe_ident(view)}")
     ddl = next((v for k, v in row.items() if k.lower().startswith("create")), None)
     return {"database": database, "view": view, "ddl": ddl}
 
@@ -108,7 +121,7 @@ def get_routine_definition(pool: Pool, database: str, routine: str, routine_type
     rt = routine_type.upper()
     if rt not in {"PROCEDURE", "FUNCTION"}:
         raise ValueError("routine_type must be PROCEDURE or FUNCTION")
-    row = fetch_one(pool, f"SHOW CREATE {rt} `{database}`.`{routine}`")
+    row = fetch_one(pool, f"SHOW CREATE {rt} {_safe_ident(database)}.{_safe_ident(routine)}")
     ddl = next((v for k, v in row.items() if k.lower().startswith("create")), None)
     return {"database": database, "routine": routine, "type": rt, "ddl": ddl}
 
@@ -125,7 +138,7 @@ def list_triggers(pool: Pool, database: str) -> list[dict]:
 
 
 def get_trigger_definition(pool: Pool, database: str, trigger: str) -> dict:
-    row = fetch_one(pool, f"SHOW CREATE TRIGGER `{database}`.`{trigger}`")
+    row = fetch_one(pool, f"SHOW CREATE TRIGGER {_safe_ident(database)}.{_safe_ident(trigger)}")
     ddl = next(
         (v for k, v in row.items() if k.lower().startswith("sql original statement") or k.lower().startswith("create")),
         None,

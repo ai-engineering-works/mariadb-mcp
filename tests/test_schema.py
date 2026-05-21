@@ -95,3 +95,33 @@ def test_list_routines_empty(pool, seeded):
 
 def test_list_events_empty(pool, seeded):
     assert ops.list_events(pool, seeded) == []
+
+
+def test_safe_ident_rejects_backtick(pool, seeded):
+    from mariadb_mcp.errors import ErrorCode, MCPError
+    with pytest.raises(MCPError) as exc:
+        ops.get_table_schema(pool, seeded, "users`; DROP DATABASE x; --")
+    assert exc.value.code is ErrorCode.INVALID_ARG
+
+
+def test_safe_ident_rejects_empty(pool, seeded):
+    from mariadb_mcp.errors import ErrorCode, MCPError
+    with pytest.raises(MCPError) as exc:
+        ops.list_indexes(pool, seeded, "")
+    assert exc.value.code is ErrorCode.INVALID_ARG
+
+
+def test_get_trigger_definition_with_real_trigger(pool, mcp_config):
+    db = mcp_config.db_name
+    execute(pool, f"CREATE TABLE `{db}`.audit_test (id INT)")
+    execute(
+        pool,
+        f"CREATE TRIGGER `{db}`.before_insert_audit "
+        f"BEFORE INSERT ON `{db}`.audit_test FOR EACH ROW "
+        f"SET NEW.id = NEW.id + 1"
+    )
+    triggers = ops.list_triggers(pool, db)
+    assert any(t["name"] == "before_insert_audit" for t in triggers)
+    out = ops.get_trigger_definition(pool, db, "before_insert_audit")
+    assert out["ddl"] is not None
+    assert "BEFORE INSERT" in out["ddl"].upper()
