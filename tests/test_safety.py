@@ -191,3 +191,21 @@ def test_enforce_unbounded_update_rejected_by_default():
     with pytest.raises(MCPError) as exc:
         enforce(classify("UPDATE t SET x=1"), mode=Mode.READ_WRITE)
     assert exc.value.code is ErrorCode.UNBOUNDED_WRITE
+
+
+def test_enforce_drop_table_confirm_is_case_sensitive():
+    info = classify("DROP TABLE MyUsers")
+    # exact case passes
+    enforce(info, mode=Mode.ADMIN, confirm="MyUsers")
+    # wrong case fails
+    with pytest.raises(MCPError) as exc:
+        enforce(info, mode=Mode.ADMIN, confirm="myusers")
+    assert exc.value.code is ErrorCode.CONFIRM_MISMATCH
+
+
+def test_enforce_drop_database_confirm_is_case_sensitive():
+    info = classify("DROP DATABASE FooDB")
+    enforce(info, mode=Mode.ADMIN, confirm="FooDB")
+    with pytest.raises(MCPError) as exc:
+        enforce(info, mode=Mode.ADMIN, confirm="foodb")
+    assert exc.value.code is ErrorCode.CONFIRM_MISMATCH

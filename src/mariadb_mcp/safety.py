@@ -44,12 +44,15 @@ def _strip_comments_and_normalize(sql: str) -> str:
     return _WS.sub(" ", cleaned)
 
 
-def _extract_target_name(stmt_upper: str) -> str | None:
+def _extract_target_name(stmt: str) -> str | None:
     # Handles "DROP TABLE [IF EXISTS] [db.]name", "TRUNCATE [TABLE] [db.]name",
     # "DROP DATABASE [IF EXISTS] name". Returns the bare object name (last segment).
+    # Uses re.IGNORECASE so keyword matching is case-insensitive while preserving
+    # the original case of the object name captured in group 1.
     m = re.match(
         r"^(?:DROP\s+(?:TABLE|DATABASE)|TRUNCATE(?:\s+TABLE)?)\s+(?:IF\s+EXISTS\s+)?([`\"\w.]+)",
-        stmt_upper,
+        stmt,
+        re.IGNORECASE,
     )
     if not m:
         return None
@@ -103,8 +106,8 @@ def classify(sql: str) -> StmtInfo:
     is_drop_table = first_keyword == "DROP" and re.match(r"^DROP\s+TABLE\b", upper) is not None
     is_drop_db = first_keyword == "DROP" and re.match(r"^DROP\s+DATABASE\b", upper) is not None
     is_truncate = first_keyword == "TRUNCATE"
-    target_raw = _extract_target_name(upper) if (is_drop_table or is_drop_db or is_truncate) else None
-    target = target_raw.lower() if target_raw is not None else None
+    target_raw = _extract_target_name(stripped) if (is_drop_table or is_drop_db or is_truncate) else None
+    target = target_raw if target_raw is not None else None
 
     return StmtInfo(
         first_keyword=first_keyword,
