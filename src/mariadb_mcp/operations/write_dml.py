@@ -2,6 +2,10 @@
 
 Transactions are scoped to the MCP server process (one tx per process at a time).
 begin_transaction pins a sticky connection; commit/rollback returns it to the pool.
+
+Limitation: the insert_row/update_rows/delete_rows helpers always run on a fresh
+auto-committed connection. They are NOT enrolled in an open transaction. Use
+execute_sql() for statements that need to participate in a transaction.
 """
 from __future__ import annotations
 
@@ -22,7 +26,11 @@ def _safe_ident(name: str) -> str:
 
 
 def insert_row(pool: Pool, database: str, table: str, values: dict[str, Any]) -> dict:
-    """INSERT a single row; returns {rowcount, lastrowid}."""
+    """INSERT a single row and auto-commit; returns {rowcount, lastrowid}.
+
+    Note: this helper does NOT participate in an open transaction (see
+    begin_transaction). For inserts inside a transaction, use execute_sql().
+    """
     if not values:
         raise MCPError(ErrorCode.INVALID_ARG, "values must be non-empty")
     cols = ", ".join(_safe_ident(c) for c in values.keys())
@@ -57,7 +65,11 @@ def update_rows(
     where: dict[str, Any],
     allow_unbounded: bool = False,
 ) -> dict:
-    """UPDATE rows. Requires non-empty `where` unless allow_unbounded=True."""
+    """UPDATE rows and auto-commit. Requires non-empty `where` unless allow_unbounded=True.
+
+    Note: this helper does NOT participate in an open transaction (see
+    begin_transaction). For updates inside a transaction, use execute_sql().
+    """
     if not values:
         raise MCPError(ErrorCode.INVALID_ARG, "values must be non-empty")
     if not where and not allow_unbounded:
@@ -87,7 +99,11 @@ def delete_rows(
     where: dict[str, Any],
     allow_unbounded: bool = False,
 ) -> dict:
-    """DELETE rows. Requires non-empty `where` unless allow_unbounded=True."""
+    """DELETE rows and auto-commit. Requires non-empty `where` unless allow_unbounded=True.
+
+    Note: this helper does NOT participate in an open transaction (see
+    begin_transaction). For deletes inside a transaction, use execute_sql().
+    """
     if not where and not allow_unbounded:
         raise MCPError(
             ErrorCode.UNBOUNDED_WRITE,
@@ -114,7 +130,11 @@ _tx_conn = None
 
 
 def begin_transaction(pool: Pool) -> dict:
-    """Pin a connection and start a transaction. Returns {transaction_id}."""
+    """Pin a connection process-wide and start a transaction. Returns {transaction_id}.
+
+    Transactions only affect SQL run via execute_sql() — not the insert_row/
+    update_rows/delete_rows helpers, which always auto-commit on a fresh connection.
+    """
     global _tx_id, _tx_conn
     with _tx_state_lock:
         if _tx_id is not None:
