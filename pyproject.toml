@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mariadb-mcp"
+version = "0.1.0"
+description = "Comprehensive Python MCP server for MariaDB development, testing, and investigation"
+requires-python = ">=3.11"
+readme = "README.md"
+dependencies = [
+    "fastmcp>=2.0",
+    "PyMySQL>=1.1.0",
+    "sqlparse>=0.5.0",
+    "pydantic>=2.5",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "testcontainers[mariadb]>=4.0",
+]
+
+[project.scripts]
+mariadb-mcp = "mariadb_mcp.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
