@@ -11,3 +11,7 @@ venv/
 htmlcov/
 dist/
 build/
+.DS_Store
+.idea/
+.vscode/
+*.egg
