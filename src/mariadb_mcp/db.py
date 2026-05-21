@@ -6,7 +6,7 @@ import logging
 import queue
 import threading
 from dataclasses import dataclass
-from typing import Any, Iterator, Sequence
+from typing import Any, Iterator, NoReturn, Sequence
 
 import pymysql
 import pymysql.cursors
@@ -130,6 +130,7 @@ class Pool:
             conn = self._acquire()
             conn.autocommit(False)
             self._tx_conn = conn
+        cur = None
         try:
             cur = conn.cursor()
             yield TxCursor(cur)
@@ -138,10 +139,17 @@ class Pool:
             conn.rollback()
             raise
         finally:
+            if cur is not None:
+                try:
+                    cur.close()
+                except Exception:
+                    pass
             with self._tx_lock:
                 self._tx_conn = None
-            conn.autocommit(True)
-            self._release(conn)
+            try:
+                conn.autocommit(True)
+            finally:
+                self._release(conn)
 
     def close(self) -> None:
         self._closed = True
@@ -173,7 +181,7 @@ class TxCursor:
         return list(self._cur.fetchall())
 
 
-def _raise_db(e: pymysql.MySQLError) -> None:
+def _raise_db(e: pymysql.MySQLError) -> NoReturn:
     args = e.args
     code = args[0] if args else None
     msg = args[1] if len(args) > 1 else str(e)
