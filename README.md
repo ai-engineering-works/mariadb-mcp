@@ -189,7 +189,7 @@ All tools return a uniform envelope:
 { "ok": false, "error": { "code": "...", "message": "...", "sql_state": null, "hint": null } }
 ```
 
-Error codes: `SAFETY_BLOCKED`, `MODE_FORBIDDEN`, `CONFIRM_REQUIRED`, `CONFIRM_MISMATCH`, `MULTI_STATEMENT`, `UNBOUNDED_WRITE`, `DB_ERROR`, `POOL_TIMEOUT`, `TRUNCATED_RESULT`, `TRANSACTION_ALREADY_OPEN`, `NO_TRANSACTION`, `INVALID_ARG`.
+Error codes: `SAFETY_BLOCKED`, `MODE_FORBIDDEN`, `CONFIRM_REQUIRED`, `CONFIRM_MISMATCH`, `MULTI_STATEMENT`, `UNBOUNDED_WRITE`, `DB_ERROR`, `POOL_TIMEOUT`, `TRANSACTION_ALREADY_OPEN`, `NO_TRANSACTION`, `INVALID_ARG`.
 
 ### Transaction limitations (v0.1)
 

@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "mariadb-mcp"
 version = "0.1.0"
 description = "Comprehensive Python MCP server for MariaDB development, testing, and investigation"
+license = {text = "MIT"}
 requires-python = ">=3.11"
 readme = "README.md"
 dependencies = [

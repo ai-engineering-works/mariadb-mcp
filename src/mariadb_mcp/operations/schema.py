@@ -120,7 +120,10 @@ def list_routines(pool: Pool, database: str) -> list[dict]:
 def get_routine_definition(pool: Pool, database: str, routine: str, routine_type: str) -> dict:
     rt = routine_type.upper()
     if rt not in {"PROCEDURE", "FUNCTION"}:
-        raise ValueError("routine_type must be PROCEDURE or FUNCTION")
+        raise MCPError(
+            ErrorCode.INVALID_ARG,
+            f"routine_type must be PROCEDURE or FUNCTION; got {routine_type!r}",
+        )
     row = fetch_one(pool, f"SHOW CREATE {rt} {_safe_ident(database)}.{_safe_ident(routine)}")
     ddl = next((v for k, v in row.items() if k.lower().startswith("create")), None)
     return {"database": database, "routine": routine, "type": rt, "ddl": ddl}
